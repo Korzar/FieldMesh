@@ -1932,11 +1932,13 @@ void UITask::onDiscoveredContact(ContactInfo &contact, bool is_new, uint8_t path
   if (!hasConnection()) {
     notify(UIEventType::newContactMessage);
   }
-  // Advert received: briefly wake display if on Recent or Tracking page
+  // Advert received: redraw the Recent or Group page if the display is on.
+  // Adverts never wake the display or extend its auto-off time: with many nodes
+  // around they arrive constantly. A dark page is drawn with fresh data on the next key press.
   // No hasConnection() check — refresh even when phone is connected
   // (MyMesh has already updated advert_paths[] before calling the listener)
-  if (isOnRecentOrTrackingPage()) {
-    refreshDisplay();
+  if (isOnRecentOrTrackingPage() && _display != NULL && _display->isOn()) {
+    _next_refresh = 100;
   }
 }
 

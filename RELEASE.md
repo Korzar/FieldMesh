@@ -18,6 +18,18 @@ In November 2026 all FieldMesh releases were renumbered to semantic versioning (
 
 ---
 
+## [2.4.1] — Battery Fix for Received Adverts
+
+*December 2026*
+
+Based on MeshCore v1.19.0. Installs over 2.4.0 — settings, contacts, channels and identity are kept.
+
+### Fixes
+
+- **Adverts no longer wake the display** (ThinkNode M1, Wio Tracker L1, T-Echo) — before, every received advert switched the screen back on and restarted its auto-off time while the Recent or Group page was shown, so with many nodes around the screen hardly ever stayed dark. Now an advert only redraws the page while the screen is on; a dark screen shows the new data on the next key press. Messages and SOS still wake the display
+
+---
+
 ## [2.4.0] — New Interface & MeshCore v1.19.0
 
 *December 2026*
