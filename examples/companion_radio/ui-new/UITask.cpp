@@ -112,7 +112,7 @@ static float calcDistance(double lat1, double lon1, double lat2, double lon2) {
 // src/helpers/ui/fieldmesh (layouts from the prototype, PLAN_v2.4.md). loop() adds the toast
 // and hands the frame to the driver in one call (DisplayDriver::fmBlit, panel pixels).
 
-#if UI_HAS_JOYSTICK
+#if UI_HAS_JOYSTICK || UI_HAS_ROTARY_INPUT
   #define FM_IN FM_INPUT_JOYSTICK
 #else
   #define FM_IN FM_INPUT_ONE_BUTTON
@@ -186,6 +186,17 @@ static const FmHint FM_H_POPUP_REPLY[] = { { FM_KEY_OK, "reply" }, { FM_KEY_BACK
 static const FmHint FM_H_SOS1[]    = { { FM_KEY_HOLD, "continue" }, { FM_KEY_BACK, "cancel" } };
 static const FmHint FM_H_SOS2[]    = { { FM_KEY_HOLD, "SEND" }, { FM_KEY_OK, "cancel" } };
 static const FmHint FM_H_CHANSEL[] = { { FM_KEY_OK, "write" }, { FM_KEY_BACK, "back" } };
+#elif UI_HAS_ROTARY_INPUT
+static const FmHint FM_H_MENU[]    = { { FM_KEY_OK, "select" }, { FM_KEY_BACK, "back" } };
+static const FmHint FM_H_VIEW[]    = { { FM_KEY_DOWN, "next" }, { FM_KEY_BACK, "back" } };
+static const FmHint FM_H_FAVLIST[] = { { FM_KEY_OK, "details" }, { FM_KEY_BACK, "back" } };
+static const FmHint FM_H_FAVINFO[] = { { FM_KEY_OK, "reply" }, { FM_KEY_BACK, "back" } };
+static const FmHint FM_H_REPLY[]   = { { FM_KEY_OK, "send" }, { FM_KEY_BACK, "back" } };
+static const FmHint FM_H_POPUP[]   = { { FM_KEY_OK, "close" } };
+static const FmHint FM_H_VIEW_REPLY[]  = { { FM_KEY_OK, "reply" }, { FM_KEY_DOWN, "next" }, { FM_KEY_BACK, "back" } };
+static const FmHint FM_H_POPUP_REPLY[] = { { FM_KEY_OK, "reply" }, { FM_KEY_BACK, "close" } };
+static const FmHint FM_H_SOS1[]    = { { FM_KEY_HOLD, "continue" }, { FM_KEY_BACK, "cancel" } };
+static const FmHint FM_H_SOS2[]    = { { FM_KEY_HOLD, "SEND" }, { FM_KEY_BACK, "cancel" } };
 #else
 static const FmHint FM_H_MENU[]    = { { FM_KEY_PRESS, "next" }, { FM_KEY_HOLD, "ok" } };
 static const FmHint FM_H_VIEW[]    = { { FM_KEY_PRESS, "next" }, { FM_KEY_2X, "back" } };
@@ -677,8 +688,8 @@ public:
       changePage(1);
       return true;
     }
-#if UI_HAS_JOYSTICK
-    // L1 — short joystick press on FIRST page opens MsgFilterScreen
+#if UI_HAS_JOYSTICK || UI_HAS_ROTARY_INPUT
+    // L1 / rotary — short press on FIRST page opens MsgFilterScreen
     if (c == KEY_ENTER && _page == HomePage::FIRST) {
       _task->gotoMsgFilter();
       return true;
@@ -923,8 +934,8 @@ public:
   }
 
   bool handleInput(char c) override {
-#if UI_HAS_JOYSTICK
-    if (c == KEY_PREV) {   // up: scroll back
+#if UI_HAS_JOYSTICK || UI_HAS_ROTARY_INPUT
+    if (c == KEY_PREV) {   // up / CCW: scroll back
       if (_scroll > 0) _scroll--;
       return true;
     }
@@ -962,8 +973,8 @@ public:
       return true;
     }
 
-#if UI_HAS_JOYSTICK
-    // L1: back key → return to MsgFilterScreen (without deleting)
+#if UI_HAS_JOYSTICK || UI_HAS_ROTARY_INPUT
+    // L1 / rotary: back key → return to MsgFilterScreen (without deleting)
     if (c == KEY_BACK || c == KEY_LEFT) {
       _scroll = 0;
       _task->gotoMsgFilter();
@@ -1061,6 +1072,35 @@ public:
     // Back button, left or KEY_SELECT → return to HomeScreen
     if (c == KEY_SELECT || c == KEY_BACK || c == KEY_LEFT) {
       _task->gotoHomeScreen();
+      return true;
+    }
+#elif UI_HAS_ROTARY_INPUT
+    // rotary: CW/CCW moves cursor, crown click selects, side button returns home
+    if (c == KEY_PREV) {
+      _cursor = (Row)(((int)_cursor + ROW_COUNT - 1) % ROW_COUNT);
+      return true;
+    }
+    if (c == KEY_NEXT || c == KEY_RIGHT) {
+      _cursor = (Row)(((int)_cursor + 1) % ROW_COUNT);
+      return true;
+    }
+    if (c == KEY_BACK || c == KEY_LEFT) {
+      _task->gotoHomeScreen();
+      return true;
+    }
+    if (c == KEY_ENTER) {
+      if (_cursor == ROW_BACK) {
+        _task->gotoHomeScreen();
+      } else if (_cursor == ROW_DELETE) {
+        deleteAll();
+      } else if (_cursor == ROW_REPLIES) {   // switch the language of the quick replies
+        _prefs->quick_reply_lang = (_prefs->quick_reply_lang + 1) % FM_QUICK_REPLY_LANGS;
+        the_mesh.savePrefs();
+        _task->notify(UIEventType::ack);
+      } else {
+        ((MsgHistoryScreen*)_history)->setFilter(_cursor == ROW_FAVORITES);
+        _task->setCurrScreen(_history);
+      }
       return true;
     }
 #else
@@ -1438,8 +1478,8 @@ public:
   }
 
   bool handleInput(char c) override {
-#if UI_HAS_JOYSTICK
-    // Joystick: up/down navigates
+#if UI_HAS_JOYSTICK || UI_HAS_ROTARY_INPUT
+    // Joystick / rotary: up/down navigates
     if (c == KEY_PREV) {
       _cursor = (_cursor + COUNT - 1) % COUNT;
       return true;
@@ -1540,6 +1580,18 @@ public:
       if (_info) _info = false; else _task->gotoGroupMenu();
       return true;
     }
+#elif UI_HAS_ROTARY_INPUT
+    if ((c == KEY_NEXT || c == KEY_RIGHT) && n > 0) { _sel = (_sel + 1) % n; keepKey(); return true; }
+    if (c == KEY_PREV && n > 0) { _sel = (_sel + n - 1) % n; keepKey(); return true; }
+    if (c == KEY_BACK || c == KEY_LEFT) {
+      if (_info) _info = false; else _task->gotoGroupMenu();
+      return true;
+    }
+    if (c == KEY_ENTER && !_info && n > 0) { _info = true; return true; }
+    if (c == KEY_ENTER && _info && _sel < n) {
+      _task->gotoQuickReply(fm_fav_store[_sel].key, fm_fav_store[_sel].name, this);
+      return true;
+    }
 #else
     if ((c == KEY_NEXT || c == KEY_RIGHT) && n > 0) { _sel = (_sel + 1) % n; keepKey(); return true; }
     if (c == KEY_PREV || c == KEY_LEFT) {   // 2x = back
@@ -1601,7 +1653,7 @@ public:
 
   bool handleInput(char c) override {
     if (c == KEY_NEXT || c == KEY_RIGHT) { _sel = (_sel + 1) % FM_QUICK_REPLY_COUNT; return true; }
-#if UI_HAS_JOYSTICK
+#if UI_HAS_JOYSTICK || UI_HAS_ROTARY_INPUT
     if (c == KEY_PREV) { _sel = (_sel + FM_QUICK_REPLY_COUNT - 1) % FM_QUICK_REPLY_COUNT; return true; }
     if (c == KEY_BACK || c == KEY_LEFT) { _task->returnFromDirect(); return true; }
 #else
@@ -1767,6 +1819,9 @@ void UITask::begin(DisplayDriver* display, SensorManager* sensors, NodePrefs* no
 #if defined(BACKLIGHT_BTN)
   backlight_btn.begin();
 #endif
+#if defined(UI_HAS_ROTARY_INPUT)
+  rotary_input.begin();
+#endif
 
 
   if (_display != NULL) {
@@ -1789,6 +1844,11 @@ void UITask::begin(DisplayDriver* display, SensorManager* sensors, NodePrefs* no
   pinMode(DISP_BACKLIGHT, OUTPUT);
   digitalWrite(DISP_BACKLIGHT, LOW);
   _backlight_on = false;
+  #ifdef PIN_PWM_BACKLIGHT
+  _backlight_idx = 5;
+  _applied_bl_on = true;
+  applyBacklight(false);
+  #endif
   #ifdef PIN_BUTTON2
   _btn2_was_pressed = false;
   #endif
@@ -1826,6 +1886,20 @@ void UITask::begin(DisplayDriver* display, SensorManager* sensors, NodePrefs* no
 #endif
   setCurrScreen(splash);
 }
+
+#ifdef PIN_PWM_BACKLIGHT
+// Perceptually spaced frontlight PWM levels (9 steps, default idx 5 = 96)
+static const uint8_t FM_PWM_BL_LEVELS[] = { 4, 10, 20, 36, 60, 96, 148, 200, 248 };
+static constexpr int FM_PWM_BL_COUNT = (int)(sizeof(FM_PWM_BL_LEVELS) / sizeof(FM_PWM_BL_LEVELS[0]));
+
+void UITask::applyBacklight(bool on) {
+  uint8_t lvl = on ? FM_PWM_BL_LEVELS[_backlight_idx] : 0;
+  if (on == _applied_bl_on && lvl == _applied_bl_level) return;
+  _applied_bl_on = on;
+  _applied_bl_level = lvl;
+  analogWrite(DISP_BACKLIGHT, lvl);
+}
+#endif
 
 void UITask::showAlert(const char* text, int duration_millis) {
   strcpy(_alert, text);
@@ -2027,7 +2101,9 @@ void UITask::newMsg(uint8_t path_len, const char* from_name, const char* text, i
   if (_display != NULL) {
     if (!_display->isOn() && !hasConnection()) {
       _display->turnOn(_node_prefs->ui_max_partial);
-#ifdef DISP_BACKLIGHT
+#ifdef PIN_PWM_BACKLIGHT
+      applyBacklight(_backlight_on);
+#elif defined(DISP_BACKLIGHT)
       digitalWrite(DISP_BACKLIGHT, _backlight_on ? HIGH : LOW);
 #endif
     }
@@ -2035,6 +2111,9 @@ void UITask::newMsg(uint8_t path_len, const char* from_name, const char* text, i
       _auto_off = millis() + autoOffMs();
       _next_refresh = 100;
       if (_node_prefs->ui_backlight_on_msgs) {
+#ifdef DISP_BACKLIGHT
+        _backlight_on = true;
+#endif
         _backlight_off = millis() + _node_prefs->ui_backlight_delay * 1000;
       }
     }
@@ -2187,9 +2266,13 @@ void UITask::shutdown(bool restart){
   } else {
     // upstream: clear the screen, then power off board incl. radio, display, GPS and components
     if (_display != NULL) {
-      _display->forceFullRefresh();
-      _display->clear();
-      _display->endFrame();
+      if (_display->isEink()) {
+        _display->turnOff(true);
+      } else {
+        _display->forceFullRefresh();
+        _display->clear();
+        _display->endFrame();
+      }
     }
     _board->powerOff();
   }
@@ -2254,6 +2337,54 @@ void UITask::loop() {
   } else if (ev == BUTTON_EVENT_TRIPLE_CLICK) {
     c = handleTripleClick(KEY_SELECT);  // 3x = buzzer toggle
   }
+#elif defined(UI_HAS_ROTARY_INPUT)
+  // Poll rotary crown first so press-crown + rotate cancels crown click/hold cleanly
+  {
+    RotaryInputEvent rotaryEv = rotary_input.poll();
+    if (rotaryEv != RotaryInputEvent::None) {
+    #if defined(PIN_USER_BTN) && defined(PIN_PWM_BACKLIGHT)
+      if (user_btn.isPressed()) {
+        user_btn.cancelClick();
+        if (_display != NULL && !_display->isOn()) {
+          checkDisplayOn(0);
+        } else {
+          _auto_off = millis() + autoOffMs();
+        }
+        // Turning crown down (Next / CW) reduces brightness; turning up (Prev / CCW) increases it
+        int idx = (int)_backlight_idx + (rotaryEv == RotaryInputEvent::Next ? -1 : 1);
+        if (idx < 0) idx = 0;
+        if (idx >= FM_PWM_BL_COUNT) idx = FM_PWM_BL_COUNT - 1;
+        _backlight_idx = (uint8_t)idx;
+        _backlight_on = true;
+        uint32_t bl_ms = _node_prefs->ui_backlight_delay > 0
+                         ? (uint32_t)_node_prefs->ui_backlight_delay * 1000UL : 10000UL;
+        _backlight_off = millis() + bl_ms;
+        applyBacklight(true);
+      } else
+    #endif
+      if (_display != NULL && _display->isOn()) {
+        if (rotaryEv == RotaryInputEvent::Next) {
+          c = KEY_NEXT;
+        } else if (rotaryEv == RotaryInputEvent::Prev) {
+          c = KEY_PREV;
+        }
+      }
+    }
+  }
+  #if defined(PIN_USER_BTN)
+  {
+    int ev = user_btn.check();
+    if (ev == BUTTON_EVENT_CLICK) {
+      c = checkDisplayOn(KEY_ENTER);
+    } else if (ev == BUTTON_EVENT_LONG_PRESS) {
+      c = handleLongPress(KEY_ENTER);
+    } else if (ev == BUTTON_EVENT_DOUBLE_CLICK) {
+      c = checkDisplayOn(KEY_BACK);
+    } else if (ev == BUTTON_EVENT_TRIPLE_CLICK) {
+      c = handleTripleClick(KEY_SELECT);
+    }
+  }
+  #endif
 #elif defined(PIN_USER_BTN)
   int ev = user_btn.check();
   #ifdef UI_HAS_NAV_INPUT
@@ -2279,16 +2410,6 @@ void UITask::loop() {
   }
   #endif
 #endif
-#if defined(UI_HAS_ROTARY_INPUT)
-  RotaryInputEvent rotaryEv = rotary_input.poll();
-  if (c == 0 && _display != NULL && _display->isOn()) {
-    if (rotaryEv == RotaryInputEvent::Next) {
-      c = KEY_NEXT;
-    } else if (rotaryEv == RotaryInputEvent::Prev) {
-      c = KEY_PREV;
-    }
-  }
-#endif
 #if defined(PIN_USER_BTN_ANA)
   if (abs(millis() - _analogue_pin_read_millis) > 10) {
     int ev = analog_btn.check();
@@ -2304,7 +2425,71 @@ void UITask::loop() {
     _analogue_pin_read_millis = millis();
   }
 #endif
-#if defined(BACKLIGHT_BTN)
+#if defined(BACKLIGHT_BTN) && defined(UI_HAS_ROTARY_INPUT)
+  // Side function button (ThinkNode M8):
+  //   1x click: wake display; in submenus/SOS = Back; on Home = toggle frontlight
+  //   2x click: full E-Ink refresh (clears ghosting)
+  //   3x click: toggle buzzer ON/OFF
+  //   5s hold:  power off / deep sleep
+  {
+    int bev = backlight_btn.check();
+    if (bev == BUTTON_EVENT_CLICK) {
+      if (_display != NULL && !_display->isOn()) {
+        checkDisplayOn(0);
+        _backlight_on = true;
+        if (_node_prefs->ui_backlight_delay > 0) {
+          _backlight_off = millis() + (uint32_t)_node_prefs->ui_backlight_delay * 1000UL;
+        }
+      } else if (curr != home && curr != splash) {
+        c = KEY_BACK;
+      } else {
+        bool is_lit = (_node_prefs->ui_backlight_delay > 0)
+                      ? (_backlight_on && (long)(_backlight_off - millis()) > 0)
+                      : _backlight_on;
+        if (is_lit) {
+          _backlight_on = false;
+          _backlight_off = 0;
+        } else {
+          _backlight_on = true;
+          if (_node_prefs->ui_backlight_delay > 0) {
+            _backlight_off = millis() + (uint32_t)_node_prefs->ui_backlight_delay * 1000UL;
+          }
+        }
+        _auto_off = millis() + autoOffMs();
+      }
+    } else if (_display != NULL && bev == BUTTON_EVENT_DOUBLE_CLICK) {
+      if (!_display->isOn()) checkDisplayOn(0);
+      _display->forceFullRefresh();
+      _next_refresh = 0;
+    } else if (bev == BUTTON_EVENT_TRIPLE_CLICK) {
+      c = handleTripleClick(KEY_SELECT);
+    } else if (bev == BUTTON_EVENT_LONG_PRESS) {
+      shutdown();
+    }
+
+    bool backlight_state = false;
+    if (_display == NULL || _display->isOn()) {
+      if (_node_prefs->ui_backlight_delay == -1) {
+        backlight_state = true;
+      } else if (_node_prefs->ui_backlight_delay < -1) {
+        backlight_state = false;
+      } else if (_node_prefs->ui_backlight_delay == 0) {
+        backlight_state = _backlight_on;
+      } else {
+        backlight_state = _backlight_on && ((long)(_backlight_off - millis()) > 0);
+        if (!backlight_state) _backlight_on = false;
+      }
+    } else {
+      _backlight_on = false;
+      _backlight_off = 0;
+    }
+  #if defined(PIN_PWM_BACKLIGHT)
+    applyBacklight(backlight_state);
+  #elif defined(DISP_BACKLIGHT)
+    digitalWrite(DISP_BACKLIGHT, backlight_state ? HIGH : LOW);
+  #endif
+  }
+#elif defined(BACKLIGHT_BTN)
   // backlight button as upstream (v1.19): wakes the screen, light stays on for ui.backlight_delay,
   // double click = full e-ink refresh (clears ghosting), triple click = screen off
   if (millis() > next_backlight_btn_check) {
@@ -2372,6 +2557,9 @@ void UITask::loop() {
     curr->handleInput(c);
     _auto_off = millis() + autoOffMs();   // extend auto-off timer
     if (_node_prefs->ui_backlight_on_keys) {
+#ifdef DISP_BACKLIGHT
+      _backlight_on = true;
+#endif
       _backlight_off = millis() + _node_prefs->ui_backlight_delay * 1000;
     }
     _next_refresh = 100;  // trigger refresh
@@ -2612,7 +2800,9 @@ void UITask::refreshDisplay() {
   if (_display != NULL) {
     if (!_display->isOn()) {
       _display->turnOn(_node_prefs->ui_max_partial);
-#ifdef DISP_BACKLIGHT
+#ifdef PIN_PWM_BACKLIGHT
+      applyBacklight(_backlight_on);
+#elif defined(DISP_BACKLIGHT)
       digitalWrite(DISP_BACKLIGHT, _backlight_on ? HIGH : LOW);
 #endif
     }
@@ -2633,7 +2823,9 @@ char UITask::checkDisplayOn(char c) {
   if (_display != NULL) {
     if (!_display->isOn()) {
       _display->turnOn(_node_prefs->ui_max_partial);
-#ifdef DISP_BACKLIGHT
+#ifdef PIN_PWM_BACKLIGHT
+      applyBacklight(_backlight_on);
+#elif defined(DISP_BACKLIGHT)
       digitalWrite(DISP_BACKLIGHT, _backlight_on ? HIGH : LOW);
 #endif
       c = 0;
@@ -2783,7 +2975,9 @@ void UITask::triggerSOS(const char* from, const char* text) {
   // Turn on display — always, even when phone is connected
   if (_display != NULL && !_display->isOn()) {
     _display->turnOn(_node_prefs->ui_max_partial);
-#ifdef DISP_BACKLIGHT
+#ifdef PIN_PWM_BACKLIGHT
+    applyBacklight(_backlight_on);
+#elif defined(DISP_BACKLIGHT)
     digitalWrite(DISP_BACKLIGHT, _backlight_on ? HIGH : LOW);
 #endif
   }

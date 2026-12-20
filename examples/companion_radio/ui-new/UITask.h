@@ -95,6 +95,12 @@ class UITask : public AbstractUITask, public FieldMeshUiListener {
 #ifdef DISP_BACKLIGHT
   bool _backlight_on = false;           // current backlight state
   bool _backlight_initialized = false;  // set to true only after boot
+  #ifdef PIN_PWM_BACKLIGHT
+  uint8_t _backlight_idx = 5;
+  bool    _applied_bl_on = false;
+  uint8_t _applied_bl_level = 0;
+  void applyBacklight(bool on);
+  #endif
   #ifdef PIN_BUTTON2
   bool _btn2_was_pressed = false;       // debounce flag of the toggle button
   #endif
