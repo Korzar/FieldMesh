@@ -85,20 +85,22 @@
 // Lora
 
 #define USE_SX1262
-#define LORA_CS                 (24)
-#define SX126X_DIO1             (20)
-#define SX126X_BUSY             (17)
-#define SX126X_RESET            (25)
+#define LORA_CS                 (21)
+#define SX126X_DIO1             (25)
+#define SX126X_BUSY             (32)
+#define SX126X_RESET            (24)
 #define SX126X_ANT_SW           (23)
 #define SX126X_DIO2_AS_RF_SWITCH
-#define SX126X_DIO3_TCXO_VOLTAGE 1.8
+#define SX126X_DIO3_TCXO_VOLTAGE 3.3
 
 ////////////////////////////////////////////////////////////////////////////////
 // SPI1
 #define PIN_SPI1_NSS            (30)
 #define PIN_SPI1_SCK            (31)
 #define PIN_SPI1_MOSI           (29)
-#define PIN_SPI1_MISO           (-1)
+// Entry 0 in g_ADigitalPinMap is 0xff (NRFX_SPIM_PIN_NOT_USED). Using -1 indexes
+// past the table as uint8_t(255) and can let SPIM2 claim an unrelated pin.
+#define PIN_SPI1_MISO           (0)
 
 // GxEPD2 needs that for a panel that is not even used !
 extern const int MISO;
@@ -128,14 +130,24 @@ extern const int SCK;
 #define PIN_DISPLAY_BUSY        (3)
 #define DISP_BACKLIGHT          (43)
 #define DISP_EN                 (42)
+#define PIN_PWM_BACKLIGHT       DISP_BACKLIGHT
+#define PWM_BACKLIGHT_DEFAULT   128
+#define PWM_BACKLIGHT_MIN       8
+#define PWM_BACKLIGHT_MAX       248
+#define PWM_BACKLIGHT_STEP      20
 
 ////////////////////////////////////////////////////////////////////////////////
-// GPS
+// GPS (Airoha AG3352Q)
+// 1.8 V rail is always on; PIN_GPS_EN gates the 0.8 V core supply.
+// Sleep: pull PIN_GPS_SLEEP_INT (idle_int) LOW around $PAIR650,0, then EN LOW.
+// Wake: EN HIGH, settle 50 ms, then pulse PIN_GPS_RESET HIGH (inverted by Q16).
 
-#define PIN_GPS_RX              (36)
-#define PIN_GPS_TX              (34)
-#define PIN_GPS_EN              (16)
-#define PIN_GPS_RESET           (-1)
-#define PIN_GPS_PPS             (14)
-#define PIN_GPS_STANDBY         (15) // Low = sleep
+#define PIN_GPS_RX              (36)  // P1.04 (MCU TX -> GPS RX)
+#define PIN_GPS_TX              (34)  // P1.02 (GPS TX -> MCU RX)
+#define PIN_GPS_EN              (16)  // P0.16 (0.8 V core supply enable, active HIGH)
+#define PIN_GPS_RESET           (17)  // P0.17 (RESETB through Q16: HIGH asserts reset)
+#define GPS_RESET_ACTIVE        HIGH
+#define PIN_GPS_SLEEP_INT       (39)  // P1.07 (idle_int: rests HIGH, LOW to send commands)
+#define PIN_GPS_PPS             (14)  // P0.14
 #define GPS_BAUD_RATE           115200
+#define GPS_AIROHA_RESET_WAKE   1

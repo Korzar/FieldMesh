@@ -19,21 +19,22 @@ void initVariant() {
   pinMode(DISP_EN, OUTPUT);
   digitalWrite(DISP_EN, HIGH);
 
-  pinMode(PIN_BUTTON1, INPUT_PULLDOWN);
-  pinMode(PIN_BUTTON1_A, INPUT_PULLDOWN);
-  pinMode(PIN_BUTTON1_B, INPUT_PULLDOWN);
+  pinMode(PIN_BUTTON1, INPUT_PULLUP);
+  pinMode(PIN_BUTTON1_A, INPUT_PULLUP);
+  pinMode(PIN_BUTTON1_B, INPUT_PULLUP);
   pinMode(PIN_BUTTON2, INPUT_PULLUP);
 
-  // shutdown gps
-  pinMode(PIN_GPS_STANDBY, OUTPUT);
-  digitalWrite(PIN_GPS_STANDBY, HIGH);
+  // AG3352Q: keep idle_int HIGH, RESETB released (LOW through Q16), core supply OFF until driver starts
+  pinMode(PIN_GPS_SLEEP_INT, OUTPUT);
+  digitalWrite(PIN_GPS_SLEEP_INT, HIGH);
+  pinMode(PIN_GPS_RESET, OUTPUT);
+  digitalWrite(PIN_GPS_RESET, LOW);
   pinMode(PIN_GPS_EN, OUTPUT);
-  digitalWrite(PIN_GPS_EN, LOW); // disable at startup
+  digitalWrite(PIN_GPS_EN, LOW);
 
-  pinMode(SX126X_ANT_SW, OUTPUT); // ANT_SW
+  pinMode(SX126X_ANT_SW, OUTPUT); // PE4259 /CTRL (single-pin mode, DIO2 selects TX/RX)
   digitalWrite(SX126X_ANT_SW, HIGH);
 
   pinMode(ADC_EN, OUTPUT);
   digitalWrite(ADC_EN, LOW);
-
 }
