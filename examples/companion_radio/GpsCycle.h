@@ -687,7 +687,7 @@ private:
   // Sent as soon as the receiver talks after start/wake (it listens then), at the latest 5 s
   // after start.
   void scheduleNmeaConfig(uint32_t now) {
-#if defined(PIN_GPS_STANDBY) || defined(GPS_VRTC_EN)
+#if defined(PIN_GPS_STANDBY) || defined(GPS_VRTC_EN) || defined(GPS_AIROHA_RESET_WAKE)
     _cfg_step = 1;
 #endif
     _talked = false;
@@ -706,7 +706,7 @@ private:
     loc->sendSentence("$PCAS03,1,0,0,1,1,0,0,0,0,0,,,0,0");   // L76K: GGA + GSV + RMC
     _gnss_flags |= GNSS_PCAS04;
     _cfg_step = 0;
-#elif defined(GPS_VRTC_EN)
+#elif defined(GPS_VRTC_EN) || defined(GPS_AIROHA_RESET_WAKE)
     if (_cfg_step == 1) {
       loc->sendSentence("$PAIR062,0,1");   // GGA on
       loc->sendSentence("$PAIR062,1,0");   // GLL off

@@ -331,7 +331,11 @@ public:
         while (available() > 0) read();
     }
 
-    void sendNmeaSentence(const char* sentence) {
+    void flush() {
+        if (_hardwareSerial != nullptr) _hardwareSerial->flush();
+    }
+
+    virtual void sendNmeaSentence(const char* sentence) {
         if (_hardwareSerial == nullptr || sentence == nullptr || sentence[0] != '$') return;
 
         uint8_t checksum = 0;
