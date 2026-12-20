@@ -2797,6 +2797,13 @@ void UITask::loop() {
       _auto_off = millis() + autoOffMs();
     }
 #endif
+#if UI_HAS_ROTARY_INPUT
+    // Keep Watchface mode awake so the E-Ink clock updates every minute;
+    // classic Home and all other tabs still use the normal auto-off sleep.
+    if (curr == home && ((HomeScreen*)home)->isOnFirstPage() && _node_prefs->ui_show_clock) {
+      _auto_off = millis() + autoOffMs();
+    }
+#endif
     if (millis() > _auto_off) {
       // e-ink: blank instead of the sleep symbol if set, but keep a shown message if wanted
       bool msg_shown = (curr == msg_history || curr == fav_preview);
