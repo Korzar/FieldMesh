@@ -39,7 +39,11 @@ class GxEPDDisplay : public DisplayDriver {
   bool _force_full_refresh = false;
   int _partial_refresh_count = 0;
   int _max_partial_refresh = 0;
+  bool _panel_powered = false;
+  unsigned long _last_refresh_ms = 0;
   void (*_busy_hook)() = NULL;
+
+  void powerOffPanel();
 
   static void busyCallback(const void* self) {
     ((const GxEPDDisplay*)self)->_busy_hook();
@@ -60,6 +64,7 @@ public:
   void forceFullRefresh() override { _force_full_refresh = true; }
   void turnOn(int max_partial) override;
   void setBusyHook(void (*hook)()) override { _busy_hook = hook; }
+  void loop() override;
   void turnOn() override;
   void turnOff(bool blank) override;
   void turnOff() override { turnOff(false); }

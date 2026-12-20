@@ -80,6 +80,20 @@ static const uint8_t sleep_icon_24x24[] = {
   0x1f, 0xff, 0xf0, 0x0f, 0xff, 0xe0, 0x07, 0xff, 0x80, 0x01, 0xff, 0x00
 };
 
+void GxEPDDisplay::powerOffPanel() {
+  if (!_panel_powered) return;
+  if (_busy_hook) display.epd2.setBusyCallback(busyCallback, this);
+  display.powerOff();
+  display.epd2.setBusyCallback(NULL);
+  _panel_powered = false;
+}
+
+void GxEPDDisplay::loop() {
+  if (_panel_powered && (unsigned long)(millis() - _last_refresh_ms) >= 3000UL) {
+    powerOffPanel();
+  }
+}
+
 void GxEPDDisplay::drawSleepIcon() {
   const int W = 24, H = 24;
   int x = (int)(display.width() / scale_x) - W;   // top-right, logical coordinates
@@ -91,6 +105,8 @@ void GxEPDDisplay::drawSleepIcon() {
   if (_busy_hook) display.epd2.setBusyCallback(busyCallback, this);
   display.display(true);
   display.epd2.setBusyCallback(NULL);
+  _panel_powered = true;
+  _last_refresh_ms = millis();
 }
 
 void GxEPDDisplay::turnOff(bool blank) {
@@ -99,6 +115,7 @@ void GxEPDDisplay::turnOff(bool blank) {
   } else {
     drawSleepIcon();
   }
+  powerOffPanel();
   _isOn = false;
   last_display_crc_value=0;
 }
@@ -110,6 +127,7 @@ void GxEPDDisplay::blankScreen() {
   display.clearScreen(0xFF); // Clears microcontroller side RAM
   display.writeScreenBuffer(0xFF); // Forces 0xFF (White) into the display controller's history registers
   display.epd2.setBusyCallback(NULL);
+  _panel_powered = false;
   _partial_refresh_count = 0;
   last_display_crc_value = 0;
 }
@@ -133,6 +151,7 @@ void GxEPDDisplay::startFrame(ColorVal bkg) {
     display.writeScreenBuffer(0xFF); // Forces 0xFF (White) into the display controller's history registers
     display.epd2.setBusyCallback(NULL);
     // we'll need a partial refresh after that (whatever crc value is)
+    _panel_powered = false;
     last_display_crc_value = 0;
     _partial_refresh_count = 0;
     _force_full_refresh = false;
@@ -255,6 +274,8 @@ void GxEPDDisplay::endFrame() {
     if (_busy_hook) display.epd2.setBusyCallback(busyCallback, this);
     display.display(true);
     display.epd2.setBusyCallback(NULL);
+    _panel_powered = true;
+    _last_refresh_ms = millis();
     _partial_refresh_count++;
   }
   last_display_crc_value = crc;

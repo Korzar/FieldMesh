@@ -2811,6 +2811,9 @@ void UITask::loop() {
     }
     }
   }
+  if (_display != NULL) {
+    _display->loop();
+  }
 
 #ifdef PIN_VIBRATION
   vibration.loop();
