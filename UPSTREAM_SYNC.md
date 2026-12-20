@@ -85,6 +85,7 @@ equivalent place.
 |---|---|
 | `helpers/BaseChatMesh.h/.cpp` | `lastAdvertHasLatLon()` (GPS flag of the advert being processed; replaces the old bit-4 hack in `contact.type`) |
 | `helpers/sensors/LocationProvider.h`, `MicroNMEALocationProvider.h` | NMEA sentence callback (GSV signal levels for `GpsCycle`). Not in `RakLocationProvider` (RAK4631, untested) |
+| `helpers/sensors/NmeaGpsDriver.h` | `flush()` helper and `virtual sendNmeaSentence()` so `AirohaResetWakeGpsDriver` can assert `PIN_GPS_SLEEP_INT` around `$PAIR` commands |
 | `helpers/ui/DisplayDriver.h`, `GxEPDDisplay.h/.cpp` | 2.4 UI: `fmNativeWidth()` / `fmNativeHeight()` / `fmBlit()` (whole 1-bit frame in panel pixels; default = `drawXbm`, GxEPD draws 200x200 unscaled). Keep the three virtuals when taking the upstream version. |
 | `helpers/ui/SH1106Display.cpp` | `SH1106_COLUMN_OFFSET` in `begin()` (helper `FmSh1106Offset` above it): sets the RAM column offset of `Adafruit_SH1106G`, only where a variant defines it (FieldMesh G2 repeater: `0`). |
 
@@ -96,7 +97,7 @@ equivalent place.
 | `variants/station_g3_esp32/platformio.ini` | env `Station_G3_ESP32_fieldmesh_repeater` (uses `variants/station_g2/partitions_fieldmesh.csv`) |
 | `variants/heltec_v4/platformio.ini` | env `heltec_v4_fieldmesh_repeater` |
 | `variants/wio-tracker-l1/target.*`, `wio-tracker-l1-1w/target.*` | `joystick_up`, `joystick_down` buttons |
-| `variants/thinknode_m1/platformio.ini`, `wio-tracker-l1/platformio.ini`, `lilygo_techo/platformio.ini`, `t1000-e/platformio.ini`, `meshtracker_x1/platformio.ini` | companion envs of tested devices use the FieldMesh UI: `-I examples/companion_radio/ui-new` (or `ui-orig`) and `+<../examples/companion_radio/ui-new/*.cpp>` instead of upstream's `companion-new|orig` (marked `FieldMesh: own UI`). A newly tested device gets the same two lines. |
+| `variants/thinknode_m1/platformio.ini`, `thinknode_m8/platformio.ini`, `wio-tracker-l1/platformio.ini`, `lilygo_techo/platformio.ini`, `t1000-e/platformio.ini`, `meshtracker_x1/platformio.ini` | companion envs of tested devices use the FieldMesh UI: `-I examples/companion_radio/ui-new` (or `ui-orig`) and `+<../examples/companion_radio/ui-new/*.cpp>` instead of upstream's `companion-new|orig` (marked `FieldMesh: own UI`). A newly tested device gets the same two lines. |
 
 **Other:** `license.txt` (FieldMesh copyright line).
 
@@ -126,8 +127,7 @@ On a sync:
 
 ### 4. Take upstream once it has the same fix
 
-Nothing open (v1.19 brought the e-ink power-off rework and the M1 `PIN_BUTTON2` fix; FieldMesh's
-own versions are gone).
+- **ThinkNode M8 hardware & AG3352 fixes** (`variants/thinknode_m8/*`, `src/helpers/sensors/AirohaResetWakeGpsDriver.h`, `src/helpers/ui/RotaryInputGPIO.*`): AG3352Q reset-wake GPS driver (`PIN_GPS_RESET=17`, `PIN_GPS_SLEEP_INT=39`, removal of bogus `PIN_GPS_STANDBY=15`), `PIN_SPI1_MISO=0`, removal of copy-pasted `SX126X_POWER_EN=37`, USB `PIN_BUZZER=33` fix, System OFF `DFU_MAGIC_SKIP` + `PIN_BUTTON2` wake fix, and interrupt-driven Gray-code `RotaryInputGPIO` debouncing. Take upstream once MeshCore fixes ThinkNode M8.
 
 ## Watch list
 
