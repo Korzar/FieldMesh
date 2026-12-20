@@ -197,6 +197,7 @@ static const FmHint FM_H_VIEW_REPLY[]  = { { FM_KEY_OK, "reply" }, { FM_KEY_DOWN
 static const FmHint FM_H_POPUP_REPLY[] = { { FM_KEY_OK, "reply" }, { FM_KEY_BACK, "close" } };
 static const FmHint FM_H_SOS1[]    = { { FM_KEY_HOLD, "continue" }, { FM_KEY_BACK, "cancel" } };
 static const FmHint FM_H_SOS2[]    = { { FM_KEY_HOLD, "SEND" }, { FM_KEY_BACK, "cancel" } };
+static const FmHint FM_H_TZ[]      = { { FM_KEY_DOWN, "step" }, { FM_KEY_OK, "save" }, { FM_KEY_BACK, "back" } };
 #else
 static const FmHint FM_H_MENU[]    = { { FM_KEY_PRESS, "next" }, { FM_KEY_HOLD, "ok" } };
 static const FmHint FM_H_VIEW[]    = { { FM_KEY_PRESS, "next" }, { FM_KEY_2X, "back" } };
@@ -238,6 +239,44 @@ static const char* fmMessageBody(const char* msg, const char* from) {
 }
 
 #define FM_KEY_PREFIX 6
+
+#if UI_HAS_ROTARY_INPUT
+// Formats local time, date ("Sun, 20 Dec 2026"), and UTC label ("UTC+1" / "UTC+5:30").
+// Returns false if the RTC has not been synced to a plausible epoch yet.
+static bool fmFormatLocalTime(uint32_t utc_ts, float tz_offset, int& hour, int& minute, int& second,
+                              char* dateBuf, size_t dateSz, char* tzBuf, size_t tzSz) {
+  int totalMin = (int)(tz_offset * 60.0f + (tz_offset >= 0.0f ? 0.5f : -0.5f));
+  if (totalMin == 0) {
+    snprintf(tzBuf, tzSz, "UTC");
+  } else {
+    char sign = totalMin < 0 ? '-' : '+';
+    int absMin = totalMin < 0 ? -totalMin : totalMin;
+    if (absMin % 60 == 0) snprintf(tzBuf, tzSz, "UTC%c%d", sign, absMin / 60);
+    else snprintf(tzBuf, tzSz, "UTC%c%d:%02d", sign, absMin / 60, absMin % 60);
+  }
+  if (utc_ts < 1735689600UL) {   // before 2025-01-01 (also filters VolatileRTCClock default)
+    hour = minute = second = 0;
+    dateBuf[0] = 0;
+    return false;
+  }
+  time_t local_ts = (time_t)((int64_t)utc_ts + (int64_t)totalMin * 60LL);
+  struct tm* t = gmtime(&local_ts);
+  if (!t) {
+    hour = minute = second = 0;
+    dateBuf[0] = 0;
+    return false;
+  }
+  static const char* const WDAYS[7] = { "Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat" };
+  static const char* const MONTHS[12] = { "Jan", "Feb", "Mar", "Apr", "May", "Jun",
+                                          "Jul", "Aug", "Sep", "Oct", "Nov", "Dec" };
+  hour = t->tm_hour;
+  minute = t->tm_min;
+  second = t->tm_sec;
+  snprintf(dateBuf, dateSz, "%s, %02d %s %04d",
+           WDAYS[t->tm_wday % 7], t->tm_mday, MONTHS[t->tm_mon % 12], t->tm_year + 1900);
+  return true;
+}
+#endif
 
 // index of the channel with this name, -1 if none (replies to a channel message go to that channel)
 static int fmChannelIndexByName(const char* name) {
@@ -410,7 +449,12 @@ class HomeScreen : public UIScreen {
 
   const char* pageTitle(uint8_t p, char* buf, size_t sz) const {
     switch (p) {
-      case HomePage::FIRST:    fmDisplayName(buf, sz, _node_prefs->node_name); return buf;
+      case HomePage::FIRST:
+#if UI_HAS_ROTARY_INPUT
+        if (_node_prefs->ui_show_clock) return "Watch";
+#endif
+        fmDisplayName(buf, sz, _node_prefs->node_name);
+        return buf;
       case HomePage::RECENT:   return "Heard";
       case HomePage::TRACKING: return "Group";
       case HomePage::RADIO:    return "Radio";
@@ -516,11 +560,19 @@ public:
     int delay_ms = 5000;
 
     // key hint of the page: OK = harmless action, HOLD = action with an effect on others
-    FmHint h[1];
+    FmHint h[2];
     int nh = 0;
     auto act = [&](const char* t, bool safe) { h[0].key = fmActionKey(FM_IN, safe); h[0].text = t; nh = 1; };
     switch (_page) {
-      case HomePage::FIRST:    act("messages", true); break;
+      case HomePage::FIRST:
+#if UI_HAS_ROTARY_INPUT
+        h[0] = { FM_KEY_OK, "msgs" };
+        h[1] = { FM_KEY_HOLD, _node_prefs->ui_show_clock ? "home" : "watch" };
+        nh = 2;
+#else
+        act("messages", true);
+#endif
+        break;
       case HomePage::RECENT:   act("send advert", false); break;
       case HomePage::TRACKING: act("menu", false); break;
       case HomePage::RADIO:    act(the_mesh.isOffGridActive() ? "Off-Grid off" : "Off-Grid on", false); break;
@@ -536,21 +588,44 @@ public:
     FmArea a = fmFrame(c, f, _task, pageTitle(_page, title, sizeof(title)), false, _tabs, HomePage::Count, _page, h, nh);
 
     if (_page == HomePage::FIRST) {
-      FmStartView v;
-      v.appConn = _task->hasConnection();
-      v.unread = _task->getNumUnread();
-      v.online = onlineTotal(now_ts);
-      static char fav[33];
-      const char* fav_name = _task->getLatestFavoriteName();
-      v.favName = nullptr;
-      if (fav_name != nullptr && fav_name[0] != 0) {
-        fmDisplayName(fav, sizeof(fav), fav_name);
-        v.favName = fav;
+#if UI_HAS_ROTARY_INPUT
+      if (_node_prefs->ui_show_clock) {
+        int hh = 0, mm = 0, ss = 0;
+        char dateStr[24], tzStr[16];
+        bool valid = fmFormatLocalTime(now_ts, _node_prefs->tz_offset, hh, mm, ss,
+                                       dateStr, sizeof(dateStr), tzStr, sizeof(tzStr));
+        FmWatchView wv;
+        wv.timeValid = valid;
+        wv.hour = hh;
+        wv.minute = mm;
+        wv.dateStr = dateStr;
+        wv.tzStr = tzStr;
+        wv.appConn = _task->hasConnection();
+        wv.unread = _task->getNumUnread();
+        wv.online = onlineTotal(now_ts);
+        wv.gpsShare = the_mesh.isAutoAdvertEnabled();
+        wv.offgrid = the_mesh.isOffGridActive();
+        fmDrawWatchface(c, f, a, wv);
+        delay_ms = valid ? ((60 - ss) * 1000 + 250) : 5000;
+      } else
+#endif
+      {
+        FmStartView v;
+        v.appConn = _task->hasConnection();
+        v.unread = _task->getNumUnread();
+        v.online = onlineTotal(now_ts);
+        static char fav[33];
+        const char* fav_name = _task->getLatestFavoriteName();
+        v.favName = nullptr;
+        if (fav_name != nullptr && fav_name[0] != 0) {
+          fmDisplayName(fav, sizeof(fav), fav_name);
+          v.favName = fav;
+        }
+        v.favAge = fmAge(now_ts, _task->getLatestFavoriteTime());
+        v.gpsShare = the_mesh.isAutoAdvertEnabled();
+        v.offgrid = the_mesh.isOffGridActive();
+        fmDrawStart(c, f, a, v);
       }
-      v.favAge = fmAge(now_ts, _task->getLatestFavoriteTime());
-      v.gpsShare = the_mesh.isAutoAdvertEnabled();
-      v.offgrid = the_mesh.isOffGridActive();
-      fmDrawStart(c, f, a, v);
     } else if (_page == HomePage::RECENT) {
       the_mesh.getRecentlyHeard(recent, UI_RECENT_LIST_SIZE);
       static char names[UI_RECENT_LIST_SIZE][33];
@@ -1800,6 +1875,67 @@ public:
   }
 };
 
+#if UI_HAS_ROTARY_INPUT
+// ── Timezone Adjust Screen (ThinkNode M8) ─────────────────────────────────
+// Opened by pressing Crown + Side Button together from Home/Watchface.
+// Crown up/down adjusts UTC offset in 30-minute steps; Crown click saves; Side cancels.
+class TimezoneScreen : public UIScreen {
+  UITask*         _task;
+  NodePrefs*      _node_prefs;
+  mesh::RTCClock* _rtc;
+  float           _tz = 0.0f;
+
+public:
+  TimezoneScreen(UITask* task, NodePrefs* node_prefs, mesh::RTCClock* rtc)
+    : _task(task), _node_prefs(node_prefs), _rtc(rtc) {}
+
+  void open() {
+    _tz = _node_prefs->tz_offset;
+    if (_tz < -12.0f) _tz = -12.0f;
+    if (_tz > 14.0f) _tz = 14.0f;
+  }
+
+  int render(DisplayDriver& display) override {
+    FmCanvas c = fmBegin(display);
+    FmFonts f = fmFontsFor(c);
+    FmArea a = fmSubFrame(c, f, _task, "Timezone", FM_H_TZ, FM_N(FM_H_TZ));
+    int hh = 0, mm = 0, ss = 0;
+    char dateStr[24], tzStr[16];
+    bool valid = fmFormatLocalTime(_rtc->getCurrentTime(), _tz, hh, mm, ss,
+                                   dateStr, sizeof(dateStr), tzStr, sizeof(tzStr));
+    fmDrawTimezone(c, f, a, _tz, valid, hh, mm, dateStr);
+    return valid ? ((60 - ss) * 1000 + 250) : 5000;
+  }
+
+  bool handleInput(char c) override {
+    // Crown up (Prev / CCW) increases offset; crown down (Next / CW) decreases offset
+    if (c == KEY_PREV) {
+      float next = (float)((int)(_tz * 2.0f + (_tz >= 0.0f ? 0.5f : -0.5f)) + 1) * 0.5f;
+      if (next <= 14.0f) _tz = next;
+      return true;
+    }
+    if (c == KEY_NEXT) {
+      float next = (float)((int)(_tz * 2.0f + (_tz >= 0.0f ? 0.5f : -0.5f)) - 1) * 0.5f;
+      if (next >= -12.0f) _tz = next;
+      return true;
+    }
+    if (c == KEY_ENTER) {
+      _node_prefs->tz_offset = _tz;
+      the_mesh.savePrefs();
+      _task->notify(UIEventType::ack);
+      _task->showAlert("Timezone saved", 1200);
+      _task->gotoHomeScreen();
+      return true;
+    }
+    if (c == KEY_BACK) {
+      _task->gotoHomeScreen();
+      return true;
+    }
+    return false;
+  }
+};
+#endif
+
 void UITask::begin(DisplayDriver* display, SensorManager* sensors, NodePrefs* node_prefs, MultiSerialInterface* serial,
                    BaseChatMesh* mesh, uint32_t ble_pin, const char* ver, const char* build_date) {
   (void)mesh; (void)ble_pin; (void)ver; (void)build_date;   // FieldMesh UI uses the_mesh / FieldMeshVersion.h
@@ -1880,6 +2016,9 @@ void UITask::begin(DisplayDriver* display, SensorManager* sensors, NodePrefs* no
   channel_select = new ChannelSelectScreen(this, NULL);  // set the compose reference below
   msg_compose    = new MsgComposeScreen(this, channel_select);
   ((ChannelSelectScreen*)channel_select)->setCompose(msg_compose);
+#endif
+#if UI_HAS_ROTARY_INPUT
+  timezone_screen = new TimezoneScreen(this, node_prefs, &rtc_clock);
 #endif
 #if FM_UI_TESTPATTERN
   splash = new FmTestPatternScreen(this);   // FieldMesh 2.4: frame buffer check instead of the boot screen
@@ -2338,10 +2477,24 @@ void UITask::loop() {
     c = handleTripleClick(KEY_SELECT);  // 3x = buzzer toggle
   }
 #elif defined(UI_HAS_ROTARY_INPUT)
+  // Crown + Side Button pressed together on Home/Watchface opens Timezone adjust
+  #if defined(PIN_USER_BTN) && defined(BACKLIGHT_BTN)
+  if (user_btn.isPressed() && backlight_btn.isPressed()) {
+    user_btn.cancelClick();
+    backlight_btn.cancelClick();
+    if (!_combo_active) {
+      _combo_active = true;
+      if (_display != NULL && !_display->isOn()) checkDisplayOn(0);
+      if (curr == home) {
+        gotoTimezone();
+      }
+    }
+  }
+  #endif
   // Poll rotary crown first so press-crown + rotate cancels crown click/hold cleanly
   {
     RotaryInputEvent rotaryEv = rotary_input.poll();
-    if (rotaryEv != RotaryInputEvent::None) {
+    if (rotaryEv != RotaryInputEvent::None && !_combo_active) {
     #if defined(PIN_USER_BTN) && defined(PIN_PWM_BACKLIGHT)
       if (user_btn.isPressed()) {
         user_btn.cancelClick();
@@ -2374,7 +2527,9 @@ void UITask::loop() {
   #if defined(PIN_USER_BTN)
   {
     int ev = user_btn.check();
-    if (ev == BUTTON_EVENT_CLICK) {
+    if (_combo_active) {
+      user_btn.cancelClick();
+    } else if (ev == BUTTON_EVENT_CLICK) {
       c = checkDisplayOn(KEY_ENTER);
     } else if (ev == BUTTON_EVENT_LONG_PRESS) {
       c = handleLongPress(KEY_ENTER);
@@ -2433,7 +2588,16 @@ void UITask::loop() {
   //   5s hold:  power off / deep sleep
   {
     int bev = backlight_btn.check();
-    if (bev == BUTTON_EVENT_CLICK) {
+    if (_combo_active) {
+      backlight_btn.cancelClick();
+    #if defined(PIN_USER_BTN)
+      if (!user_btn.isPressed() && !backlight_btn.isPressed()) {
+        _combo_active = false;
+      }
+    #else
+      if (!backlight_btn.isPressed()) _combo_active = false;
+    #endif
+    } else if (bev == BUTTON_EVENT_CLICK) {
       if (_display != NULL && !_display->isOn()) {
         checkDisplayOn(0);
         _backlight_on = true;
@@ -2796,6 +2960,13 @@ void UITask::gotoChannelSelect() {
 }
 #endif
 
+#if UI_HAS_ROTARY_INPUT
+void UITask::gotoTimezone() {
+  ((TimezoneScreen*)timezone_screen)->open();
+  setCurrScreen(timezone_screen);
+}
+#endif
+
 void UITask::refreshDisplay() {
   if (_display != NULL) {
     if (!_display->isOn()) {
@@ -2871,10 +3042,19 @@ char UITask::handleLongPress(char c) {
     curr->handleInput(KEY_SELECT);
     c = 0;
   } else if (curr == home && ((HomeScreen*)home)->isOnFirstPage()) {
+#if UI_HAS_ROTARY_INPUT
+    // ThinkNode M8: long press on Start/Watch page toggles Watchface <-> Home (persisted)
+    _node_prefs->ui_show_clock = _node_prefs->ui_show_clock ? 0 : 1;
+    the_mesh.savePrefs();
+    notify(UIEventType::ack);
+    _next_refresh = 0;
+    c = 0;
+#else
     // long press on FIRST page (message page) = open MsgFilterScreen (M1)
     setCurrScreen(msg_filter);
     _next_refresh = 0;  // refresh right away
     c = 0;
+#endif
   } else if (curr == home && ((HomeScreen*)home)->isOnTrackingPage()) {
     // Long press on the Group page = open the Group menu
     ((OutdoorMenuScreen*)outdoor_menu)->resetCursor();

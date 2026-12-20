@@ -145,6 +145,142 @@ FM_NOINLINE inline void fmDrawStart(FmCanvas& c, const FmFonts& f, const FmArea&
   modeChips(c, *f.body, a.x, a.b - ch + 1, ch, a.x + a.w, false, v.gpsShare, v.offgrid);
 }
 
+// ---------------------------------------------------------------- Watchface & Timezone
+struct FmWatchView {
+  bool timeValid;
+  int hour, minute;
+  const char* dateStr;     // e.g. "Sun, 20 Dec 2026"
+  const char* tzStr;       // e.g. "UTC+1"
+  bool appConn;
+  int unread;
+  int online;
+  bool gpsShare, offgrid;
+};
+
+namespace fm {
+FM_NOINLINE inline void drawText2x(FmCanvas& c, const FmFont& f, int x, int y, const char* s, bool on = true) {
+  int pen = x;
+  int base = y + f.ascent * 2;
+  const char* p = s;
+  while (*p) {
+    uint16_t cp = fmNextCodepoint(p);
+    if (cp == 0xFFFF) continue;
+    const FmGlyph* g = f.glyph(cp);
+    int gx = pen + g->xoff * 2;
+    int gy = base - (g->height + g->yoff) * 2;
+    int bpr = (g->width + 7) / 8;
+    const uint8_t* bits = f.bits + g->offset;
+    for (int row = 0; row < g->height; row++) {
+      for (int col = 0; col < g->width; col++) {
+        if (bits[row * bpr + (col >> 3)] & (0x80 >> (col & 7))) {
+          c.fill(gx + col * 2, gy + row * 2, 2, 2, on);
+        }
+      }
+    }
+    pen += g->advance * 2;
+  }
+}
+}  // namespace fm
+
+FM_NOINLINE inline void fmDrawWatchface(FmCanvas& c, const FmFonts& f, const FmArea& a, const FmWatchView& v) {
+  using namespace fm;
+  const int X = a.x, R = a.x + a.w, XC = X + a.w / 2;
+
+  char timeStr[10];
+  if (v.timeValid) snprintf(timeStr, sizeof(timeStr), "%02d:%02d", v.hour, v.minute);
+  else snprintf(timeStr, sizeof(timeStr), "--:--");
+
+  if (f.large) {
+    int y = a.y + 12;
+    int w14 = FmCanvas::textWidth(fmHelvB14, timeStr) * 2;
+    drawText2x(c, fmHelvB14, XC - w14 / 2, y, timeStr);
+    y += fmHelvB14.ascent * 2 + 12;
+
+    if (v.timeValid) {
+      textC(c, *f.bold, XC, y, v.dateStr);
+      y += f.bold->lineHeight() + 1;
+      textC(c, *f.cap, XC, y, v.tzStr);
+    } else {
+      textC(c, *f.cap, XC, y + 4, FM_T("Waiting for time sync"));
+    }
+
+    int chipY = a.b - 15;
+    bool hasChips = v.gpsShare || v.offgrid;
+    int stripY = hasChips ? chipY - 25 : a.b - 22;
+
+    dots(c, X, stripY - 5, a.w);
+
+    char buf[24];
+    if (v.appConn) {
+      c.icon(X + 1, stripY + 4, fmIcon8_bluetooth);
+      c.text(*f.bold, X + 13, stripY, FM_T("App on"));
+    } else {
+      fmCount99(buf, sizeof(buf), v.unread);
+      c.icon(X + 1, stripY + 4, fmIcon8_envelope_closed);
+      int x2 = c.text(*f.bold, X + 13, stripY, buf);
+      c.text(*f.cap, x2 + 3, stripY + 2, FM_T("new"));
+    }
+
+    snprintf(buf, sizeof(buf), FM_T("%d online"), v.online);
+    int ow = FmCanvas::textWidth(*f.cap, buf);
+    c.icon(R - ow - 12, stripY + 4, fmIcon8_people);
+    c.text(*f.cap, R - ow, stripY + 2, buf);
+
+    if (hasChips) {
+      modeChips(c, fmHelvB10, X, chipY, 16, R, true, v.gpsShare, v.offgrid);
+    }
+    return;
+  }
+
+  // Fallback for compact displays
+  textC(c, *f.big, XC, a.y + 2, timeStr);
+  if (v.timeValid) textC(c, *f.body, XC, a.y + f.big->lineHeight() + 4, v.dateStr);
+}
+
+FM_NOINLINE inline void fmDrawTimezone(FmCanvas& c, const FmFonts& f, const FmArea& a, float tzOffset,
+                                       bool timeValid, int hour, int minute, const char* dateStr) {
+  using namespace fm;
+  const int X = a.x, XC = X + a.w / 2;
+
+  int totalMin = (int)(tzOffset * 60.0f + (tzOffset >= 0.0f ? 0.5f : -0.5f));
+  char sign = totalMin < 0 ? '-' : '+';
+  int absMin = totalMin < 0 ? -totalMin : totalMin;
+  char tzBuf[16];
+  snprintf(tzBuf, sizeof(tzBuf), "%c%02d:%02d", sign, absMin / 60, absMin % 60);
+
+  if (f.large) {
+    int y = a.y + 4;
+    textC(c, *f.cap, XC, y, FM_T("UTC offset (30 min steps)"));
+    y += f.cap->lineHeight() + 6;
+
+    int boxH = 44;
+    rrect(c, X + 6, y, a.w - 12, boxH);
+    c.icon(X + 12, y + (boxH - 16) / 2, fmIcon16_caret_left);
+    c.icon(X + a.w - 28, y + (boxH - 16) / 2, fmIcon16_caret_right);
+    textC(c, *f.big, XC, y + (boxH - f.big->lineHeight()) / 2 + 2, tzBuf);
+
+    int prevY = y + boxH + 14;
+    dots(c, X + 6, prevY - 6, a.w - 12);
+    if (timeValid) {
+      char tBuf[12];
+      snprintf(tBuf, sizeof(tBuf), "%02d:%02d", hour, minute);
+      textC(c, *f.big, XC, prevY, tBuf);
+      prevY += f.big->lineHeight() - 1;
+      textC(c, *f.bold, XC, prevY, dateStr);
+    } else {
+      textC(c, *f.body, XC, prevY + 12, FM_T("Time not synced yet"));
+    }
+    return;
+  }
+
+  textC(c, *f.big, XC, a.y + 4, tzBuf);
+  if (timeValid) {
+    char tBuf[12];
+    snprintf(tBuf, sizeof(tBuf), "%02d:%02d", hour, minute);
+    textC(c, *f.body, XC, a.y + f.big->lineHeight() + 8, tBuf);
+  }
+}
+
 // ---------------------------------------------------------------- Heard
 struct FmHeardRow { const char* name; uint32_t age; };
 

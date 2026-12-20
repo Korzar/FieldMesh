@@ -101,6 +101,9 @@ class UITask : public AbstractUITask, public FieldMeshUiListener {
   uint8_t _applied_bl_level = 0;
   void applyBacklight(bool on);
   #endif
+  #if UI_HAS_ROTARY_INPUT
+  bool _combo_active = false;           // crown + side button combo latched until both released
+  #endif
   #ifdef PIN_BUTTON2
   bool _btn2_was_pressed = false;       // debounce flag of the toggle button
   #endif
@@ -136,6 +139,9 @@ class UITask : public AbstractUITask, public FieldMeshUiListener {
 #if UI_HAS_JOYSTICK
   UIScreen* channel_select; // channel selection (L1 only)
   UIScreen* msg_compose;    // keyboard screen (L1 only)
+#endif
+#if UI_HAS_ROTARY_INPUT
+  UIScreen* timezone_screen; // UTC offset adjustment (ThinkNode M8)
 #endif
   UIScreen* curr;
 
@@ -193,6 +199,9 @@ public:
   const char* directMessageState(const uint8_t* pub_key, char* buf, size_t sz) const;
 #if UI_HAS_JOYSTICK
   void gotoChannelSelect();  // loads channels and switches to channel_select (impl. in .cpp)
+#endif
+#if UI_HAS_ROTARY_INPUT
+  void gotoTimezone();       // opens UTC offset adjustment screen (impl. in .cpp)
 #endif
 
   void showAlert(const char* text, int duration_millis);
