@@ -241,24 +241,16 @@ static const char* fmMessageBody(const char* msg, const char* from) {
 #define FM_KEY_PREFIX 6
 
 #if UI_HAS_ROTARY_INPUT
-// Formats local time, date ("Sun, 20 Dec 2026"), and UTC label ("UTC+1" / "UTC+5:30").
+// Formats local time and date ("Thu, 24 Dec 2026") from UTC epoch + tz_offset.
 // Returns false if the RTC has not been synced to a plausible epoch yet.
 static bool fmFormatLocalTime(uint32_t utc_ts, float tz_offset, int& hour, int& minute, int& second,
-                              char* dateBuf, size_t dateSz, char* tzBuf, size_t tzSz) {
-  int totalMin = (int)(tz_offset * 60.0f + (tz_offset >= 0.0f ? 0.5f : -0.5f));
-  if (totalMin == 0) {
-    snprintf(tzBuf, tzSz, "UTC");
-  } else {
-    char sign = totalMin < 0 ? '-' : '+';
-    int absMin = totalMin < 0 ? -totalMin : totalMin;
-    if (absMin % 60 == 0) snprintf(tzBuf, tzSz, "UTC%c%d", sign, absMin / 60);
-    else snprintf(tzBuf, tzSz, "UTC%c%d:%02d", sign, absMin / 60, absMin % 60);
-  }
+                              char* dateBuf, size_t dateSz) {
   if (utc_ts < 1735689600UL) {   // before 2025-01-01 (also filters VolatileRTCClock default)
     hour = minute = second = 0;
     dateBuf[0] = 0;
     return false;
   }
+  int totalMin = (int)(tz_offset * 60.0f + (tz_offset >= 0.0f ? 0.5f : -0.5f));
   time_t local_ts = (time_t)((int64_t)utc_ts + (int64_t)totalMin * 60LL);
   struct tm* t = gmtime(&local_ts);
   if (!t) {
@@ -591,15 +583,14 @@ public:
 #if UI_HAS_ROTARY_INPUT
       if (_node_prefs->ui_show_clock) {
         int hh = 0, mm = 0, ss = 0;
-        char dateStr[24], tzStr[16];
+        char dateStr[24];
         bool valid = fmFormatLocalTime(now_ts, _node_prefs->tz_offset, hh, mm, ss,
-                                       dateStr, sizeof(dateStr), tzStr, sizeof(tzStr));
+                                       dateStr, sizeof(dateStr));
         FmWatchView wv;
         wv.timeValid = valid;
         wv.hour = hh;
         wv.minute = mm;
         wv.dateStr = dateStr;
-        wv.tzStr = tzStr;
         wv.appConn = _task->hasConnection();
         wv.unread = _task->getNumUnread();
         wv.online = onlineTotal(now_ts);
@@ -1900,9 +1891,9 @@ public:
     FmFonts f = fmFontsFor(c);
     FmArea a = fmSubFrame(c, f, _task, "Timezone", FM_H_TZ, FM_N(FM_H_TZ));
     int hh = 0, mm = 0, ss = 0;
-    char dateStr[24], tzStr[16];
+    char dateStr[24];
     bool valid = fmFormatLocalTime(_rtc->getCurrentTime(), _tz, hh, mm, ss,
-                                   dateStr, sizeof(dateStr), tzStr, sizeof(tzStr));
+                                   dateStr, sizeof(dateStr));
     fmDrawTimezone(c, f, a, _tz, valid, hh, mm, dateStr);
     return valid ? ((60 - ss) * 1000 + 250) : 5000;
   }

@@ -86,7 +86,7 @@ equivalent place.
 | `helpers/BaseChatMesh.h/.cpp` | `lastAdvertHasLatLon()` (GPS flag of the advert being processed; replaces the old bit-4 hack in `contact.type`) |
 | `helpers/sensors/LocationProvider.h`, `MicroNMEALocationProvider.h` | NMEA sentence callback (GSV signal levels for `GpsCycle`). Not in `RakLocationProvider` (RAK4631, untested) |
 | `helpers/sensors/NmeaGpsDriver.h` | `flush()` helper and `virtual sendNmeaSentence()` so `AirohaResetWakeGpsDriver` can assert `PIN_GPS_SLEEP_INT` around `$PAIR` commands |
-| `helpers/ui/DisplayDriver.h`, `GxEPDDisplay.h/.cpp` | 2.4 UI: `fmNativeWidth()` / `fmNativeHeight()` / `fmBlit()` (whole 1-bit frame in panel pixels; default = `drawXbm`, GxEPD draws 200x200 unscaled). Keep the three virtuals when taking the upstream version. |
+| `helpers/ui/DisplayDriver.h`, `GxEPDDisplay.h/.cpp` | 2.4 UI: `fmNativeWidth()` / `fmNativeHeight()` / `fmBlit()` (whole 1-bit frame in panel pixels; default = `drawXbm`, GxEPD draws 200x200 unscaled) and `DisplayDriver::loop()` for E-Ink analog booster idle/sleep power-off (`display.powerOff()` after 3 s idle and on `turnOff()`). Keep these virtuals when taking the upstream version. |
 | `helpers/ui/SH1106Display.cpp` | `SH1106_COLUMN_OFFSET` in `begin()` (helper `FmSh1106Offset` above it): sets the RAM column offset of `Adafruit_SH1106G`, only where a variant defines it (FieldMesh G2 repeater: `0`). |
 
 **Variants**
@@ -128,6 +128,7 @@ On a sync:
 ### 4. Take upstream once it has the same fix
 
 - **ThinkNode M8 hardware & AG3352 fixes** (`variants/thinknode_m8/*`, `src/helpers/sensors/AirohaResetWakeGpsDriver.h`, `src/helpers/ui/RotaryInputGPIO.*`): AG3352Q reset-wake GPS driver (`PIN_GPS_RESET=17`, `PIN_GPS_SLEEP_INT=39`, removal of bogus `PIN_GPS_STANDBY=15`), `PIN_SPI1_MISO=0`, removal of copy-pasted `SX126X_POWER_EN=37`, USB `PIN_BUZZER=33` fix, System OFF `DFU_MAGIC_SKIP` + `PIN_BUTTON2` wake fix, and interrupt-driven Gray-code `RotaryInputGPIO` debouncing. Take upstream once MeshCore fixes ThinkNode M8.
+- **ThinkNode M8 Watchface & Timezone UI** (`src/helpers/ui/fieldmesh/FmPages.h`, `examples/companion_radio/ui-new/UITask.*`): Upright 7-segment digital watchface (`fmDrawWatchface`, 32×62 px mitered digits + bold date + status strip + mode chips, no timezone line) toggled via Crown long press on the first Home tab (`ui_show_clock`), kept awake for live minute-aligned refreshes while all other tabs keep normal auto-off sleep; Timezone Adjust sub-screen (`fmDrawTimezone` / `TimezoneScreen`, 30-minute steps, live local time preview) opened via simultaneous Crown + Side button press on Home tabs.
 
 ## Watch list
 

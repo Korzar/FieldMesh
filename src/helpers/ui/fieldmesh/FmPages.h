@@ -149,8 +149,7 @@ FM_NOINLINE inline void fmDrawStart(FmCanvas& c, const FmFonts& f, const FmArea&
 struct FmWatchView {
   bool timeValid;
   int hour, minute;
-  const char* dateStr;     // e.g. "Sun, 20 Dec 2026"
-  const char* tzStr;       // e.g. "UTC+1"
+  const char* dateStr;     // e.g. "Thu, 24 Dec 2026"
   bool appConn;
   int unread;
   int online;
@@ -158,27 +157,58 @@ struct FmWatchView {
 };
 
 namespace fm {
-FM_NOINLINE inline void drawText2x(FmCanvas& c, const FmFont& f, int x, int y, const char* s, bool on = true) {
-  int pen = x;
-  int base = y + f.ascent * 2;
-  const char* p = s;
-  while (*p) {
-    uint16_t cp = fmNextCodepoint(p);
-    if (cp == 0xFFFF) continue;
-    const FmGlyph* g = f.glyph(cp);
-    int gx = pen + g->xoff * 2;
-    int gy = base - (g->height + g->yoff) * 2;
-    int bpr = (g->width + 7) / 8;
-    const uint8_t* bits = f.bits + g->offset;
-    for (int row = 0; row < g->height; row++) {
-      for (int col = 0; col < g->width; col++) {
-        if (bits[row * bpr + (col >> 3)] & (0x80 >> (col & 7))) {
-          c.fill(gx + col * 2, gy + row * 2, 2, 2, on);
-        }
-      }
+// Classic upright 7-segment digital watch renderer with 45-degree mitered joints.
+// Segment bits: 0=A(top), 1=B(top-right), 2=C(bot-right), 3=D(bottom),
+//               4=E(bot-left), 5=F(top-left), 6=G(middle).
+inline void drawHSegMiter(FmCanvas& c, int x, int y, int len, int t, bool outerTop, bool outerBot) {
+  const int mid = t / 2;
+  for (int row = 0; row < t; row++) {
+    int inset;
+    if (outerTop && !outerBot) {
+      inset = (row == 0) ? 1 : row;
+    } else if (outerBot && !outerTop) {
+      inset = (row == t - 1) ? 1 : (t - 1 - row);
+    } else {
+      int d = row - mid;
+      inset = d < 0 ? -d : d;
     }
-    pen += g->advance * 2;
+    int w = len - inset * 2;
+    if (w > 0) c.fill(x + inset, y + row, w, 1, true);
   }
+}
+
+inline void drawVSegMiter(FmCanvas& c, int x, int y, int len, int t, bool outerLeft) {
+  for (int col = 0; col < t; col++) {
+    int inset = outerLeft ? (col == 0 ? 1 : col)
+                          : (col == t - 1 ? 1 : (t - 1 - col));
+    int h = len - inset * 2;
+    if (h > 0) c.fill(x + col, y + inset, 1, h, true);
+  }
+}
+
+// val: 0..9 for digits, 10 for '-' (unsynced clock placeholder)
+FM_NOINLINE inline void drawSeg7Digit(FmCanvas& c, int x, int y, int w, int h, int t, int val) {
+  static const uint8_t SEG7[11] = {
+    0x3F, 0x06, 0x5B, 0x4F, 0x66, 0x6D, 0x7D, 0x07, 0x7F, 0x6F, 0x40
+  };
+  if (val < 0 || val > 10) val = 10;
+  const uint8_t m = SEG7[val];
+  const int half = h / 2;
+  const int gap = 2;
+
+  if (m & 0x01) drawHSegMiter(c, x + gap, y, w - gap * 2, t, true, false);
+  if (m & 0x40) drawHSegMiter(c, x + gap, y + half - t / 2, w - gap * 2, t, false, false);
+  if (m & 0x08) drawHSegMiter(c, x + gap, y + h - t, w - gap * 2, t, false, true);
+
+  const int vTopY = y + gap;
+  const int vTopH = half - gap - 1;
+  const int vBotY = y + half + 1;
+  const int vBotH = h - half - gap - 1;
+
+  if (m & 0x20) drawVSegMiter(c, x, vTopY, vTopH, t, true);
+  if (m & 0x02) drawVSegMiter(c, x + w - t, vTopY, vTopH, t, false);
+  if (m & 0x10) drawVSegMiter(c, x, vBotY, vBotH, t, true);
+  if (m & 0x04) drawVSegMiter(c, x + w - t, vBotY, vBotH, t, false);
 }
 }  // namespace fm
 
@@ -186,27 +216,47 @@ FM_NOINLINE inline void fmDrawWatchface(FmCanvas& c, const FmFonts& f, const FmA
   using namespace fm;
   const int X = a.x, R = a.x + a.w, XC = X + a.w / 2;
 
-  char timeStr[10];
-  if (v.timeValid) snprintf(timeStr, sizeof(timeStr), "%02d:%02d", v.hour, v.minute);
-  else snprintf(timeStr, sizeof(timeStr), "--:--");
-
   if (f.large) {
-    int y = a.y + 12;
-    int w14 = FmCanvas::textWidth(fmHelvB14, timeStr) * 2;
-    drawText2x(c, fmHelvB14, XC - w14 / 2, y, timeStr);
-    y += fmHelvB14.ascent * 2 + 12;
-
-    if (v.timeValid) {
-      textC(c, *f.bold, XC, y, v.dateStr);
-      y += f.bold->lineHeight() + 1;
-      textC(c, *f.cap, XC, y, v.tzStr);
-    } else {
-      textC(c, *f.cap, XC, y + 4, FM_T("Waiting for time sync"));
-    }
-
     int chipY = a.b - 15;
     bool hasChips = v.gpsShare || v.offgrid;
     int stripY = hasChips ? chipY - 25 : a.b - 22;
+
+    int d[4];
+    if (v.timeValid) {
+      d[0] = (v.hour / 10) % 10;
+      d[1] = v.hour % 10;
+      d[2] = (v.minute / 10) % 10;
+      d[3] = v.minute % 10;
+    } else {
+      d[0] = d[1] = d[2] = d[3] = 10;
+    }
+
+    // Large upright 7-segment digital watch clock (32x62 px per digit, 7 px stroke)
+    const int dw = 32, dh = 62, dt = 7, dgap = 6, cgap = 16;
+    const int totalW = dw * 4 + dgap * 2 + cgap;
+    const int sx = XC - totalW / 2;
+    const int topAreaH = (stripY - 6) - a.y;
+    const int blockH = dh + 9 + f.bold->lineHeight();
+    int sy = a.y + (topAreaH - blockH) / 2;
+    if (sy < a.y + 4) sy = a.y + 4;
+
+    drawSeg7Digit(c, sx, sy, dw, dh, dt, d[0]);
+    drawSeg7Digit(c, sx + dw + dgap, sy, dw, dh, dt, d[1]);
+
+    const int cx = sx + dw * 2 + dgap + (cgap - 6) / 2;
+    c.fill(cx, sy + dh / 3 - 3, 6, 6, true);
+    c.fill(cx, sy + (dh * 2) / 3 - 3, 6, 6, true);
+
+    const int mx = sx + dw * 2 + dgap + cgap;
+    drawSeg7Digit(c, mx, sy, dw, dh, dt, d[2]);
+    drawSeg7Digit(c, mx + dw + dgap, sy, dw, dh, dt, d[3]);
+
+    const int dateY = sy + dh + 9;
+    if (v.timeValid) {
+      textC(c, *f.bold, XC, dateY, v.dateStr);
+    } else {
+      textC(c, *f.cap, XC, dateY + 2, FM_T("Waiting for time sync"));
+    }
 
     dots(c, X, stripY - 5, a.w);
 
@@ -233,6 +283,9 @@ FM_NOINLINE inline void fmDrawWatchface(FmCanvas& c, const FmFonts& f, const FmA
   }
 
   // Fallback for compact displays
+  char timeStr[10];
+  if (v.timeValid) snprintf(timeStr, sizeof(timeStr), "%02d:%02d", v.hour, v.minute);
+  else snprintf(timeStr, sizeof(timeStr), "--:--");
   textC(c, *f.big, XC, a.y + 2, timeStr);
   if (v.timeValid) textC(c, *f.body, XC, a.y + f.big->lineHeight() + 4, v.dateStr);
 }
